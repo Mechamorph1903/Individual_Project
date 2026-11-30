@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Test and coverage output
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime data created by the API
+images.db
+blobs/
+
+# Local sample images (test images live in tests/fixtures/)
+JPEGS/
