@@ -71,6 +71,43 @@ def test_different_files_get_different_blobs(client):
     assert len(blob_files()) == 2
 
 
+def test_list_by_digest_finds_records_sharing_a_file(client):
+    a1 = post_image(client, "withGPS.jpg", filename="first.jpg").json()
+    a2 = post_image(client, "withGPS.jpg", filename="second.jpg").json()
+    b = post_image(client, "withDatenoGPS.jpg").json()
+
+    shared = client.get(URL, params={"digest": a1["digest"]})
+
+    assert shared.status_code == 200
+    assert [r["id"] for r in shared.json()] == [a1["id"], a2["id"]]
+    assert {r["filename"] for r in shared.json()} == {"first.jpg", "second.jpg"}
+    assert b["id"] not in [r["id"] for r in shared.json()]
+
+
+def test_list_without_filter_returns_all_records(client):
+    ids = [post_image(client, name).json()["id"] for name in ("withGPS.jpg", "withGPS.jpg", "no_EXIF.jpg")]
+
+    response = client.get(URL)
+
+    assert response.status_code == 200
+    assert [r["id"] for r in response.json()] == ids
+
+
+def test_list_by_unknown_digest_is_empty(client):
+    post_image(client, "withGPS.jpg")
+
+    assert client.get(URL, params={"digest": "no-such-digest"}).json() == []
+
+
+def test_deleted_record_drops_out_of_digest_list(client):
+    a1 = post_image(client, "withGPS.jpg").json()
+    a2 = post_image(client, "withGPS.jpg").json()
+
+    client.delete(f"{URL}/{a1['id']}")
+
+    assert [r["id"] for r in client.get(URL, params={"digest": a1["digest"]}).json()] == [a2["id"]]
+
+
 def test_concurrent_identical_uploads(client):
     def upload_once(i):
         return post_image(client, "no_EXIF.jpg", filename=f"copy-{i}.jpg")

@@ -4,6 +4,7 @@ from hashlib import blake2b
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, UploadFile, Form
+from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -153,29 +154,44 @@ async def upload_image(file: UploadFile, db: Session = Depends(getDb), tags: str
 	}
 
 
+def image_to_dict(image_record: models.Image) -> dict:
+	tags = {}
+	for tag in image_record.tags:
+		tags[tag.key] = tag.value
+
+	return {
+		"filename": image_record.filename,
+		"size_bytes": image_record.size_bytes,
+		"digest": image_record.digest,
+		"id": image_record.id,
+		"datetime": image_record.exif_datetime,
+		"latitude": image_record.exif_lat,
+		"longitude": image_record.exif_lon,
+		"tags": tags
+	}
+
+
+@app.get("/turkey/images", status_code=200)
+async def list_images(digest: str | None = None, db: Session = Depends(getDb)):
+	"""List image records. Pass ?digest=<digest> to get every record that
+	references the same stored image file."""
+	query = select(models.Image).order_by(models.Image.id)
+	if digest is not None:
+		query = query.where(models.Image.digest == digest)
+
+	return [image_to_dict(image_record) for image_record in db.scalars(query)]
+
+
 @app.get("/turkey/images/{image_id}", status_code=200)
 async def retrieve_image(
     image_id: int,
     db: Session = Depends(getDb)
 ):
-	
+
 	image_record = db.get(models.Image, image_id)
 
 	if image_record:
-		tags = {}
-		for tag in image_record.tags:
-			tags[tag.key] = tag.value
-
-		return {
-					"filename": image_record.filename,
-					"size_bytes": image_record.size_bytes,
-					"digest": image_record.digest,
-					"id": image_record.id,
-					"datetime": image_record.exif_datetime,
-					"latitude": image_record.exif_lat,
-					"longitude": image_record.exif_lon,
-					"tags": tags
-				}
+		return image_to_dict(image_record)
 	else:
 		raise HTTPException(
 			status_code=404,
