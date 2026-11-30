@@ -47,7 +47,7 @@ def root():
 
 
 @app.post("/turkey/images", status_code=201)
-async def upload_image(
+def upload_image(
 	file: UploadFile,
 	db: Session = Depends(getDb),
 	tags: str | None = Form(default=None, description='Optional JSON object of string tags, e.g. {"trip": "india"}'),
@@ -66,7 +66,7 @@ async def upload_image(
 			detail=f"File Type {img_content_type} not supported. Only JPEG Images are supported",
 		)
 
-	content = await file.read()
+	content = file.file.read()
 	img_size_bytes = len(content)
 	img_hash.update(content)
 	img_digest = img_hash.hexdigest()
@@ -122,9 +122,14 @@ async def upload_image(
 			temp_path.write_bytes(content)
 			os.replace(temp_path, blob_path)
 		except OSError as err:
-			raise HTTPException(
-				status_code=500, detail="Failed to store image"
-			) from err
+			# On Windows, a concurrent upload of the same file can make the rename
+			# fail. If the blob now exists, another request already stored these
+			# exact bytes (same digest), so reuse it instead of failing.
+			if not blob_path.exists():
+				raise HTTPException(
+					status_code=500, detail="Failed to store image"
+				) from err
+			new_blob = False
 		finally:
 			temp_path.unlink(missing_ok=True)
 
@@ -186,7 +191,7 @@ def image_to_dict(image_record: models.Image) -> dict:
 
 
 @app.get("/turkey/images", status_code=200)
-async def list_images(digest: str | None = None, db: Session = Depends(getDb)):
+def list_images(digest: str | None = None, db: Session = Depends(getDb)):
 	"""List image records. Pass ?digest=<digest> to get every record that
 	references the same stored image file."""
 	query = select(models.Image).order_by(models.Image.id)
@@ -197,7 +202,7 @@ async def list_images(digest: str | None = None, db: Session = Depends(getDb)):
 
 
 @app.get("/turkey/images/{image_id}", status_code=200)
-async def retrieve_image(
+def retrieve_image(
     image_id: int,
     db: Session = Depends(getDb)
 ):
@@ -214,7 +219,7 @@ async def retrieve_image(
 
 
 @app.patch("/turkey/images/{image_id}", status_code=200)
-async def update_image(image_id:int, request: schema.TagUpdate, db: Session = Depends(getDb)):
+def update_image(image_id:int, request: schema.TagUpdate, db: Session = Depends(getDb)):
 	"""Add tags to a record, or change the value of existing tag keys."""
 	image_rec = db.get(models.Image, image_id)
 
@@ -245,7 +250,7 @@ async def update_image(image_id:int, request: schema.TagUpdate, db: Session = De
 		
 
 @app.delete("/turkey/images/{image_id}", status_code=200)
-async def delete_image(image_id:int, db: Session = Depends(getDb)):
+def delete_image(image_id:int, db: Session = Depends(getDb)):
 	"""Delete a record and its tags. The stored image file is kept, since other
 	records may reference it."""
 	image_rec = db.get(models.Image, image_id)

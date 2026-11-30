@@ -5,6 +5,7 @@ Written with AI assistance (Claude); reviewed and run by Daniel Anorue.
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -122,6 +123,33 @@ def test_concurrent_identical_uploads(client):
     assert len(digests) == 1       # ...all pointing at the same file
     assert len(blob_files()) == 1  # ...stored once
     assert list(main.BLOB_DIR.glob("*.tmp")) == []  # no temp files left behind
+
+
+def test_failed_rename_reuses_blob_stored_by_concurrent_upload(client, monkeypatch):
+    """Simulates Windows refusing the rename because another request stored the same file first."""
+    def rename_lost_race(src, dst):
+        Path(dst).write_bytes(Path(src).read_bytes())  # the "other request" wins
+        raise PermissionError("Access is denied")
+
+    monkeypatch.setattr(main.os, "replace", rename_lost_race)
+    response = post_image(client, "withGPS.jpg")
+
+    assert response.status_code == 201
+    assert response.json()["new_blob"] is False
+    assert len(blob_files()) == 1
+    assert list(main.BLOB_DIR.glob("*.tmp")) == []
+
+
+def test_failed_rename_without_blob_returns_500(client, monkeypatch):
+    def rename_fails(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(main.os, "replace", rename_fails)
+    response = post_image(client, "withGPS.jpg")
+
+    assert response.status_code == 500
+    assert blob_files() == []
+    assert client.get(URL).json() == []  # no record pointing at a missing file
 
 
 # --- User-defined tags --------------------------------------------------------
