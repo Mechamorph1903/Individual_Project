@@ -29,7 +29,15 @@ def getDb():
 
 Base.metadata.create_all(engine)
 
-app = FastAPI()
+app = FastAPI(
+	title="Turkey Records",
+	version="1.0.0",
+	description=(
+		"API for storing JPEG images and cataloging their metadata. "
+		"Extracts EXIF date/time and GPS coordinates, stores each unique file once "
+		"(BLAKE2b content digest), and supports user-defined key-value tags."
+	),
+)
 BLOB_DIR = Path(os.environ.get("BLOB_DIR", "blobs"))
 
 
@@ -39,7 +47,13 @@ def root():
 
 
 @app.post("/turkey/images", status_code=201)
-async def upload_image(file: UploadFile, db: Session = Depends(getDb), tags: str | None = Form(default=None)):
+async def upload_image(
+	file: UploadFile,
+	db: Session = Depends(getDb),
+	tags: str | None = Form(default=None, description='Optional JSON object of string tags, e.g. {"trip": "india"}'),
+):
+	"""Upload a JPEG image and create a record for it. Extracts EXIF date/time and
+	GPS coordinates (null when missing); identical files share one stored blob."""
 	img_hash = blake2b()
 
 	img_filename = file.filename
@@ -187,7 +201,7 @@ async def retrieve_image(
     image_id: int,
     db: Session = Depends(getDb)
 ):
-
+	"""Get one image record with its metadata and tags."""
 	image_record = db.get(models.Image, image_id)
 
 	if image_record:
@@ -201,6 +215,7 @@ async def retrieve_image(
 
 @app.patch("/turkey/images/{image_id}", status_code=200)
 async def update_image(image_id:int, request: schema.TagUpdate, db: Session = Depends(getDb)):
+	"""Add tags to a record, or change the value of existing tag keys."""
 	image_rec = db.get(models.Image, image_id)
 
 	if not image_rec:
@@ -231,6 +246,8 @@ async def update_image(image_id:int, request: schema.TagUpdate, db: Session = De
 
 @app.delete("/turkey/images/{image_id}", status_code=200)
 async def delete_image(image_id:int, db: Session = Depends(getDb)):
+	"""Delete a record and its tags. The stored image file is kept, since other
+	records may reference it."""
 	image_rec = db.get(models.Image, image_id)
 
 	if not image_rec:

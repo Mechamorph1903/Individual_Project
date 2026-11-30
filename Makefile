@@ -6,12 +6,13 @@ IMAGE ?= jpeg-image-api
 TAG ?= latest
 APP_MODULES = --cov=main --cov=database --cov=models --cov=schema --cov=utils
 
-.PHONY: help install test coverage build run clean
+.PHONY: help install test coverage openapi build run clean
 
 help:
 	@echo make install   - install dependencies with uv, including dev tools
 	@echo make test      - run the unit tests
 	@echo make coverage  - run tests with line coverage of app code, fails below 70 percent
+	@echo make openapi   - regenerate openapi.json, the API specification
 	@echo make build     - build the Docker image $(IMAGE):$(TAG)
 	@echo make run       - run the image on http://localhost:8000, data kept in volume jpeg-api-data
 	@echo make clean     - remove test and coverage output
@@ -24,6 +25,9 @@ test:
 
 coverage:
 	uv run python -m pytest $(APP_MODULES) --cov-report=term-missing --cov-fail-under=70
+
+openapi:
+	uv run python scripts/export_openapi.py
 
 build:
 	docker build -t $(IMAGE):$(TAG) .

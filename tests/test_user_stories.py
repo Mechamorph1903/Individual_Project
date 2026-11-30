@@ -200,6 +200,18 @@ def test_missing_record_returns_404(client, method):
     assert response.status_code == 404
 
 
+# --- OpenAPI specification ----------------------------------------------------
+
+def test_committed_openapi_spec_matches_the_app():
+    """openapi.json in the repo must describe the API as it is now (run `make openapi`)."""
+    spec_file = FIXTURES.parent.parent / "openapi.json"
+    committed = json.loads(spec_file.read_text(encoding="utf-8"))
+
+    assert committed == json.loads(json.dumps(main.app.openapi()))
+    assert committed["info"]["title"] == "Turkey Records"
+    assert {"/turkey/images", "/turkey/images/{image_id}"} <= set(committed["paths"])
+
+
 # --- EXIF date parsing helper -------------------------------------------------
 
 @pytest.mark.parametrize(
